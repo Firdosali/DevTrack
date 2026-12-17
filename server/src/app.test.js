@@ -12,3 +12,16 @@ describe("GET /api/health", () => {
     });
   });
 });
+
+describe("GET /api/health/db", () => {
+  it("reports the database as unavailable when disconnected", async () => {
+    const response = await request(app).get("/api/health/db");
+
+    expect(response.status).toBe(503);
+    expect(response.body).toEqual({
+      status: "unavailable",
+      service: "devtrack-api",
+      database: "disconnected",
+    });
+  });
+});
