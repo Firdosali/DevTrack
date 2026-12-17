@@ -68,6 +68,7 @@ describe("project role permissions", () => {
       read: ["owner", "admin", "member", "viewer"],
       update: ["owner", "admin"],
       manageMembers: ["owner", "admin"],
+      archive: ["owner"],
       delete: ["owner"],
     });
     expect(Object.values(PROJECT_ROLES)).toEqual([

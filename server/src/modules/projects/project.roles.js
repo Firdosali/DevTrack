@@ -14,6 +14,7 @@ const PROJECT_PERMISSION_ROLES = Object.freeze({
   ],
   update: [PROJECT_ROLES.OWNER, PROJECT_ROLES.ADMIN],
   manageMembers: [PROJECT_ROLES.OWNER, PROJECT_ROLES.ADMIN],
+  archive: [PROJECT_ROLES.OWNER],
   delete: [PROJECT_ROLES.OWNER],
 });
 

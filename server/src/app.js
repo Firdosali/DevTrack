@@ -3,6 +3,7 @@ const { randomUUID } = require("node:crypto");
 const { checkDatabaseHealth } = require("./config/database");
 const AppError = require("./errors/app-error");
 const { errorHandler } = require("./middleware/error-handler");
+const projectRoutes = require("./modules/projects/project.routes");
 
 const app = express();
 
@@ -31,6 +32,8 @@ app.get("/api/health/db", async (_request, response) => {
     database: isDatabaseHealthy ? "connected" : "disconnected",
   });
 });
+
+app.use("/api/v1/projects", projectRoutes);
 
 app.use((_request, _response, next) => {
   next(new AppError(404, "NOT_FOUND", "The requested resource was not found."));
