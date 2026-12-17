@@ -1,0 +1,16 @@
+{
+  "name": "@devtrack/server",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "node --watch src/server.js",
+    "start": "node src/server.js",
+    "build": "node --check src/app.js && node --check src/server.js",
+    "test": "vitest",
+    "test:run": "vitest run"
+  },
+  "dependencies": {
+    "express": "^5.2.1",
+    "mongoose": "^9.1.2"
+  }
+}

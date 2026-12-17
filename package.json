@@ -1,0 +1,32 @@
+{
+  "name": "devtrack",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "client",
+    "server"
+  ],
+  "scripts": {
+    "dev": "concurrently -n client,server -c cyan,green \"npm run dev -w client\" \"npm run dev -w server\"",
+    "lint": "eslint . --fix --max-warnings=0 && prettier --write . && prettier --check .",
+    "format": "prettier --write .",
+    "test": "npm run test:run -w client && npm run test:run -w server",
+    "build": "npm run build -w client && npm run build -w server"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.2",
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/react": "^16.3.1",
+    "@testing-library/user-event": "^14.6.1",
+    "concurrently": "^9.2.1",
+    "eslint": "^9.39.2",
+    "eslint-plugin-react-hooks": "^7.0.1",
+    "eslint-plugin-react": "^7.37.5",
+    "eslint-plugin-react-refresh": "^0.4.26",
+    "globals": "^16.5.0",
+    "jsdom": "^27.4.0",
+    "prettier": "^3.7.4",
+    "supertest": "^7.1.4",
+    "vitest": "^4.0.16"
+  }
+}
