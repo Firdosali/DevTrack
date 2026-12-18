@@ -1,9 +1,10 @@
-const app = require("./app");
 const { loadEnvironment } = require("./config/environment");
 const { connectDatabase, disconnectDatabase } = require("./config/database");
 
 async function startServer() {
   const config = loadEnvironment();
+  const app = require("./app");
+  app.locals.config = config;
 
   await connectDatabase(config.MONGODB_URI);
 

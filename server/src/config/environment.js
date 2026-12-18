@@ -19,6 +19,33 @@ const environmentSchema = z.object({
       (uri) => uri.startsWith("mongodb://") || uri.startsWith("mongodb+srv://"),
       "MONGODB_URI must use the mongodb or mongodb+srv protocol",
     ),
+  JWT_SECRET: z
+    .string()
+    .min(32, "JWT_SECRET must be at least 32 characters long"),
+  JWT_ISSUER: z.string().trim().min(1),
+  JWT_AUDIENCE: z.string().trim().min(1),
+  JWT_ACCESS_TOKEN_TTL: z
+    .string()
+    .regex(/^\d+$/, "JWT_ACCESS_TOKEN_TTL must be a positive number of seconds")
+    .default("900")
+    .transform(Number)
+    .pipe(z.number().int().min(60).max(3600)),
+  FRONTEND_ORIGINS: z
+    .string()
+    .min(1, "FRONTEND_ORIGINS must contain at least one origin")
+    .transform((value) => value.split(",").map((origin) => origin.trim()))
+    .pipe(z.array(z.string().url()).min(1))
+    .refine(
+      (origins) =>
+        origins.every((origin) => {
+          const parsed = new URL(origin);
+          return (
+            (parsed.protocol === "https:" || parsed.protocol === "http:") &&
+            parsed.origin === origin
+          );
+        }),
+      "FRONTEND_ORIGINS must contain comma-separated HTTP(S) origins without paths",
+    ),
 });
 
 function parseEnvironment(environment) {

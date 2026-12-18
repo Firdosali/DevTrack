@@ -1,5 +1,5 @@
 const express = require("express");
-const createDevelopmentActorHeaderMiddleware = require("../../middleware/development-actor-header");
+const authenticate = require("../../middleware/authenticate");
 const validateRequest = require("../../middleware/validate-request");
 const projectController = require("./project.controller");
 const {
@@ -12,7 +12,7 @@ const {
 
 const router = express.Router();
 
-router.use(createDevelopmentActorHeaderMiddleware());
+router.use(authenticate);
 
 router
   .route("/")

@@ -1,21 +1,27 @@
 const mongoose = require("mongoose");
-const { Project, ProjectMember, User } = require("./index");
+const { AuthSession, Project, ProjectMember, User } = require("./index");
 
 describe("User model", () => {
   it("normalizes email and applies default status with timestamps enabled", () => {
     const user = new User({
       email: "  Dev@example.com ",
       name: " Dev User ",
+      passwordHash: "private-hash",
     });
 
     expect(user.email).toBe("dev@example.com");
     expect(user.name).toBe("Dev User");
     expect(user.status).toBe("active");
     expect(User.schema.options.timestamps).toBe(true);
+    expect(User.schema.path("passwordHash").options.select).toBe(false);
   });
 
   it("requires a valid email and a non-empty name", async () => {
-    const user = new User({ email: "invalid", name: " " });
+    const user = new User({
+      email: "invalid",
+      name: " ",
+      passwordHash: "private-hash",
+    });
 
     await expect(user.validate()).rejects.toMatchObject({
       name: "ValidationError",
@@ -26,11 +32,57 @@ describe("User model", () => {
     });
   });
 
+  it("requires a password hash", async () => {
+    const user = new User({
+      email: "dev@example.com",
+      name: "Dev User",
+    });
+
+    await expect(user.validate()).rejects.toMatchObject({
+      name: "ValidationError",
+      errors: {
+        passwordHash: expect.any(Object),
+      },
+    });
+  });
+
   it("declares email uniqueness", () => {
     expect(User.schema.indexes()).toContainEqual([
       { email: 1 },
       expect.objectContaining({ unique: true }),
     ]);
+  });
+});
+
+describe("AuthSession model", () => {
+  it("references a user, supports revocation/expiry, and expires via TTL index", () => {
+    const userId = new mongoose.Types.ObjectId();
+    const session = new AuthSession({
+      userId,
+      expiresAt: new Date(Date.now() + 60_000),
+      csrfTokenHash: "a".repeat(64),
+    });
+
+    expect(session.userId).toEqual(userId);
+    expect(AuthSession.schema.path("userId").options.ref).toBe("User");
+    expect(AuthSession.schema.options.timestamps).toBe(true);
+    expect(AuthSession.schema.indexes()).toContainEqual([
+      { expiresAt: 1 },
+      expect.objectContaining({ expireAfterSeconds: 0 }),
+    ]);
+  });
+
+  it("requires user reference and expiry", async () => {
+    const session = new AuthSession();
+
+    await expect(session.validate()).rejects.toMatchObject({
+      name: "ValidationError",
+      errors: {
+        userId: expect.any(Object),
+        expiresAt: expect.any(Object),
+        csrfTokenHash: expect.any(Object),
+      },
+    });
   });
 });
 

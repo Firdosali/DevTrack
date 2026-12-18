@@ -2,7 +2,7 @@ const projectService = require("./project.service");
 
 async function createProject(request, response) {
   const project = await projectService.createProject({
-    actorUserId: request.developmentActorUserId,
+    actorUserId: request.auth.userId,
     input: request.validated.body,
   });
 
@@ -11,7 +11,7 @@ async function createProject(request, response) {
 
 async function listProjects(request, response) {
   const result = await projectService.listProjects({
-    actorUserId: request.developmentActorUserId,
+    actorUserId: request.auth.userId,
     query: request.validated.query,
   });
 
@@ -20,7 +20,7 @@ async function listProjects(request, response) {
 
 async function getProject(request, response) {
   const project = await projectService.getProject({
-    actorUserId: request.developmentActorUserId,
+    actorUserId: request.auth.userId,
     projectId: request.validated.params.projectId,
   });
 
@@ -29,7 +29,7 @@ async function getProject(request, response) {
 
 async function updateProject(request, response) {
   const project = await projectService.updateProject({
-    actorUserId: request.developmentActorUserId,
+    actorUserId: request.auth.userId,
     projectId: request.validated.params.projectId,
     input: request.validated.body,
   });
@@ -39,7 +39,7 @@ async function updateProject(request, response) {
 
 async function archiveProject(request, response) {
   const project = await projectService.archiveProject({
-    actorUserId: request.developmentActorUserId,
+    actorUserId: request.auth.userId,
     projectId: request.validated.params.projectId,
   });
 
@@ -48,7 +48,7 @@ async function archiveProject(request, response) {
 
 async function deleteProject(request, response) {
   await projectService.deleteProject({
-    actorUserId: request.developmentActorUserId,
+    actorUserId: request.auth.userId,
     projectId: request.validated.params.projectId,
   });
 

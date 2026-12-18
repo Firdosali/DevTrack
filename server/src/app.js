@@ -1,12 +1,28 @@
 const express = require("express");
 const { randomUUID } = require("node:crypto");
+const cookieParser = require("cookie-parser");
+const cors = require("cors");
+const helmet = require("helmet");
 const { checkDatabaseHealth } = require("./config/database");
 const AppError = require("./errors/app-error");
 const { errorHandler } = require("./middleware/error-handler");
+const authRoutes = require("./modules/auth/auth.routes");
 const projectRoutes = require("./modules/projects/project.routes");
 
 const app = express();
 
+app.use(helmet());
+app.use(
+  cors((request, callback) => {
+    const origin = request.get("Origin");
+    const allowedOrigins = request.app.locals.config?.FRONTEND_ORIGINS || [];
+    callback(null, {
+      origin: origin && allowedOrigins.includes(origin) ? origin : false,
+      credentials: true,
+    });
+  }),
+);
+app.use(cookieParser());
 app.use(express.json({ limit: "16kb" }));
 
 app.use((request, response, next) => {
@@ -33,6 +49,7 @@ app.get("/api/health/db", async (_request, response) => {
   });
 });
 
+app.use("/api/v1/auth", authRoutes);
 app.use("/api/v1/projects", projectRoutes);
 
 app.use((_request, _response, next) => {

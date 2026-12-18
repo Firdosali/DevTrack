@@ -5,16 +5,23 @@ const app = require("../../app");
 const { checkDatabaseHealth } = require("../../config/database");
 const { Project, ProjectMember } = require("../../models");
 const {
+  authenticateIntegrationUser,
   clearIntegrationDatabase,
   seedIntegrationUser,
   startIntegrationDatabase,
   stopIntegrationDatabase,
+  TEST_AUTH_CONFIG,
 } = require("../../test/integration-database");
 
 let owner;
+const actorHeaders = new WeakMap();
 
 function asActor(user) {
-  return { "X-DevTrack-User-ID": user._id.toString() };
+  return actorHeaders.get(user);
+}
+
+async function authorize(user) {
+  actorHeaders.set(user, await authenticateIntegrationUser(user));
 }
 
 describe("Project API integration", () => {
@@ -24,7 +31,9 @@ describe("Project API integration", () => {
 
   beforeEach(async () => {
     await clearIntegrationDatabase();
+    app.locals.config = TEST_AUTH_CONFIG;
     owner = await seedIntegrationUser();
+    await authorize(owner);
   });
 
   afterAll(async () => {
@@ -164,6 +173,7 @@ describe("Project API integration", () => {
     const viewer = await seedIntegrationUser({
       email: `viewer-${crypto.randomUUID()}@example.test`,
     });
+    await authorize(viewer);
     const project = await Project.create({
       name: "Read Only",
       key: "READ",
@@ -198,6 +208,7 @@ describe("Project API integration", () => {
       role: "owner",
     });
     const outsider = await seedIntegrationUser();
+    await authorize(outsider);
 
     const denied = await request(app)
       .get(`/api/v1/projects/${project._id}`)
