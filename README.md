@@ -20,7 +20,7 @@ The repository includes:
 
 - Node.js 20 or newer
 - npm 10 or newer
-- A MongoDB deployment is needed to run the API (replica set required for transactional project/issue deletion); integration tests run against an isolated in-memory replica set
+- A MongoDB deployment is needed to run the API. A replica set is required for transactional project ownership changes, issue creation/update/comment activity writes, and project/issue deletion; integration tests run against an isolated in-memory replica set
 
 ## Setup
 

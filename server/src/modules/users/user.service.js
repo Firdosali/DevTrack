@@ -2,7 +2,7 @@ const AppError = require("../../errors/app-error");
 const { User } = require("../../models");
 const { publicUser } = require("../auth/auth.service");
 
-const USER_PROFILE_FIELDS = "email name avatarUrl status createdAt updatedAt";
+const USER_PROFILE_FIELDS = "email name avatarUrl createdAt updatedAt";
 
 async function getProfile(userId) {
   const user = await User.findOne({ _id: userId, status: "active" }).select(

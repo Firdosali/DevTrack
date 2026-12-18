@@ -141,47 +141,40 @@ async function requireExistingProject(projectId) {
   }
 }
 
-async function requireExistingIssue({ projectId, issueId }) {
-  const issue = await Issue.findOne({ _id: issueId, projectId });
-  if (!issue) {
-    throw new AppError(404, "ISSUE_NOT_FOUND", "Issue not found.");
-  }
-  return issue;
+function attachSession(query, session) {
+  return session && typeof query.session === "function"
+    ? query.session(session)
+    : query;
 }
 
-async function validateProjectAssignee({ projectId, assigneeId }) {
-  if (assigneeId === undefined || assigneeId === null) {
-    return null;
+async function withIssueTransaction(operation) {
+  let session;
+
+  try {
+    session = await mongoose.startSession();
+    const result = await session.withTransaction(() => operation(session));
+    return result;
+  } catch (error) {
+    if (isTransactionUnsupported(error)) {
+      throw new AppError(
+        503,
+        "TRANSACTIONS_REQUIRED",
+        "Issue and activity changes require MongoDB transaction support.",
+      );
+    }
+
+    throw error;
+  } finally {
+    if (session) {
+      await session.endSession();
+    }
   }
-
-  const [activeUser, membership] = await Promise.all([
-    User.exists({ _id: assigneeId, status: "active" }),
-    ProjectMember.findOne({ projectId, userId: assigneeId })
-      .select("role")
-      .lean(),
-  ]);
-
-  if (!activeUser || !membership || membership.role === PROJECT_ROLES.VIEWER) {
-    throw new AppError(
-      400,
-      "INVALID_ASSIGNEE",
-      "Assignee must be an active, non-viewer member of the project.",
-    );
-  }
-
-  return assigneeId;
 }
 
-async function allocateNextIssueNumber(projectId) {
+async function withIssueCreationTransaction(operation) {
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
-      const counter = await ProjectCounter.findOneAndUpdate(
-        { projectId },
-        { $inc: { seq: 1 } },
-        { upsert: true, returnDocument: "after", setDefaultsOnInsert: true },
-      ).lean();
-
-      return counter.seq;
+      return await withIssueTransaction(operation);
     } catch (error) {
       if (error?.code === 11000 && attempt < 2) {
         continue;
@@ -195,6 +188,56 @@ async function allocateNextIssueNumber(projectId) {
     "ISSUE_NUMBER_ALLOCATION_FAILED",
     "Unable to allocate an issue number.",
   );
+}
+
+async function requireExistingIssue({ projectId, issueId, session }) {
+  const issue = await attachSession(
+    Issue.findOne({ _id: issueId, projectId }),
+    session,
+  );
+  if (!issue) {
+    throw new AppError(404, "ISSUE_NOT_FOUND", "Issue not found.");
+  }
+  return issue;
+}
+
+async function validateProjectAssignee({ projectId, assigneeId, session }) {
+  if (assigneeId === undefined || assigneeId === null) {
+    return null;
+  }
+
+  const [activeUser, membership] = await Promise.all([
+    attachSession(User.exists({ _id: assigneeId, status: "active" }), session),
+    attachSession(
+      ProjectMember.findOne({ projectId, userId: assigneeId }).select("role"),
+      session,
+    ).lean(),
+  ]);
+
+  if (!activeUser || !membership || membership.role === PROJECT_ROLES.VIEWER) {
+    throw new AppError(
+      400,
+      "INVALID_ASSIGNEE",
+      "Assignee must be an active, non-viewer member of the project.",
+    );
+  }
+
+  return assigneeId;
+}
+
+async function allocateNextIssueNumber(projectId, session) {
+  const counter = await ProjectCounter.findOneAndUpdate(
+    { projectId },
+    { $inc: { seq: 1 } },
+    {
+      upsert: true,
+      returnDocument: "after",
+      setDefaultsOnInsert: true,
+      session,
+    },
+  ).lean();
+
+  return counter.seq;
 }
 
 async function loadFormattedIssue({ projectId, issueId }) {
@@ -223,32 +266,46 @@ async function createIssue({ actorUserId, projectId, input }) {
     assigneeId: input.assignee,
   });
 
-  const number = await allocateNextIssueNumber(projectId);
-  const issue = await Issue.create({
-    projectId,
-    number,
-    title: input.title,
-    description: input.description ?? "",
-    status: input.status ?? "open",
-    priority: input.priority ?? "medium",
-    reporter: actorUserId,
-    assignee,
-    labels: input.labels ?? [],
-    dueDate: input.dueDate ?? null,
-  });
+  const issue = await withIssueCreationTransaction(async (session) => {
+    const number = await allocateNextIssueNumber(projectId, session);
+    const [createdIssue] = await Issue.create(
+      [
+        {
+          projectId,
+          number,
+          title: input.title,
+          description: input.description ?? "",
+          status: input.status ?? "open",
+          priority: input.priority ?? "medium",
+          reporter: actorUserId,
+          assignee,
+          labels: input.labels ?? [],
+          dueDate: input.dueDate ?? null,
+        },
+      ],
+      { session },
+    );
 
-  const changes = CREATION_ACTIVITY_FIELDS.map((field) => ({
-    field,
-    before: null,
-    after: serializeActivityValue(field, issue[field]),
-  }));
+    const changes = CREATION_ACTIVITY_FIELDS.map((field) => ({
+      field,
+      before: null,
+      after: serializeActivityValue(field, createdIssue[field]),
+    }));
 
-  await ActivityEvent.create({
-    projectId,
-    issueId: issue._id,
-    actor: actorUserId,
-    type: "issue_created",
-    changes,
+    await ActivityEvent.create(
+      [
+        {
+          projectId,
+          issueId: createdIssue._id,
+          actor: actorUserId,
+          type: "issue_created",
+          changes,
+        },
+      ],
+      { session },
+    );
+
+    return createdIssue;
   });
 
   return loadFormattedIssue({ projectId, issueId: issue._id });
@@ -324,14 +381,10 @@ async function updateIssue({ actorUserId, projectId, issueId, input }) {
   });
   await requireExistingProject(projectId);
 
-  const existingIssue = await requireExistingIssue({ projectId, issueId });
   const updates = {};
 
   if (Object.hasOwn(input, "assignee")) {
-    updates.assignee = await validateProjectAssignee({
-      projectId,
-      assigneeId: input.assignee,
-    });
+    updates.assignee = input.assignee;
   }
 
   for (const field of [
@@ -347,37 +400,61 @@ async function updateIssue({ actorUserId, projectId, issueId, input }) {
     }
   }
 
-  const changes = [];
-  for (const field of TRACKED_ACTIVITY_FIELDS) {
-    if (!Object.hasOwn(updates, field)) {
-      continue;
-    }
-    const before = serializeActivityValue(field, existingIssue[field]);
-    const after = serializeActivityValue(field, updates[field]);
-    if (!activityValuesEqual(before, after)) {
-      changes.push({ field, before, after });
-    }
-  }
-
-  const updatedIssue = await Issue.findOneAndUpdate(
-    { _id: issueId, projectId },
-    { $set: updates },
-    { returnDocument: "after", runValidators: true },
-  );
-
-  if (!updatedIssue) {
-    throw new AppError(404, "ISSUE_NOT_FOUND", "Issue not found.");
-  }
-
-  if (changes.length > 0) {
-    await ActivityEvent.create({
+  await withIssueTransaction(async (session) => {
+    const existingIssue = await requireExistingIssue({
       projectId,
       issueId,
-      actor: actorUserId,
-      type: "issue_updated",
-      changes,
+      session,
     });
-  }
+
+    if (Object.hasOwn(input, "assignee")) {
+      updates.assignee = await validateProjectAssignee({
+        projectId,
+        assigneeId: input.assignee,
+        session,
+      });
+    }
+
+    const transactionChanges = [];
+    for (const field of TRACKED_ACTIVITY_FIELDS) {
+      if (!Object.hasOwn(updates, field)) {
+        continue;
+      }
+      const before = serializeActivityValue(field, existingIssue[field]);
+      const after = serializeActivityValue(field, updates[field]);
+      if (!activityValuesEqual(before, after)) {
+        transactionChanges.push({ field, before, after });
+      }
+    }
+
+    const updatedIssue = await attachSession(
+      Issue.findOneAndUpdate(
+        { _id: issueId, projectId },
+        { $set: updates },
+        { returnDocument: "after", runValidators: true, session },
+      ),
+      session,
+    );
+
+    if (!updatedIssue) {
+      throw new AppError(404, "ISSUE_NOT_FOUND", "Issue not found.");
+    }
+
+    if (transactionChanges.length > 0) {
+      await ActivityEvent.create(
+        [
+          {
+            projectId,
+            issueId,
+            actor: actorUserId,
+            type: "issue_updated",
+            changes: transactionChanges,
+          },
+        ],
+        { session },
+      );
+    }
+  });
 
   return loadFormattedIssue({ projectId, issueId });
 }
@@ -438,27 +515,42 @@ async function createComment({ actorUserId, projectId, issueId, input }) {
     permission: "createComment",
   });
   await requireExistingProject(projectId);
-  await requireExistingIssue({ projectId, issueId });
 
-  const comment = await IssueComment.create({
-    projectId,
-    issueId,
-    author: actorUserId,
-    body: input.body,
-  });
+  const comment = await withIssueTransaction(async (session) => {
+    await requireExistingIssue({ projectId, issueId, session });
 
-  await ActivityEvent.create({
-    projectId,
-    issueId,
-    actor: actorUserId,
-    type: "comment_added",
-    changes: [
-      {
-        field: "comment",
-        before: null,
-        after: comment._id.toString(),
-      },
-    ],
+    const [createdComment] = await IssueComment.create(
+      [
+        {
+          projectId,
+          issueId,
+          author: actorUserId,
+          body: input.body,
+        },
+      ],
+      { session },
+    );
+
+    await ActivityEvent.create(
+      [
+        {
+          projectId,
+          issueId,
+          actor: actorUserId,
+          type: "comment_added",
+          changes: [
+            {
+              field: "comment",
+              before: null,
+              after: createdComment._id.toString(),
+            },
+          ],
+        },
+      ],
+      { session },
+    );
+
+    return createdComment;
   });
 
   const populatedComment = await IssueComment.findById(comment._id)

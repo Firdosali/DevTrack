@@ -40,7 +40,6 @@ describe("User profile API integration", () => {
       "email",
       "id",
       "name",
-      "status",
       "updatedAt",
     ]);
     expect(response.body.data).toMatchObject({
@@ -48,7 +47,6 @@ describe("User profile API integration", () => {
       email: user.email,
       name: "Profile User",
       avatarUrl: null,
-      status: "active",
     });
     expect(JSON.stringify(response.body)).not.toContain("passwordHash");
     expect(JSON.stringify(response.body)).not.toContain("csrfTokenHash");
@@ -70,7 +68,6 @@ describe("User profile API integration", () => {
       email: user.email,
       name: "Updated Profile Name",
       avatarUrl: null,
-      status: "active",
     });
     expect(response.body.data).not.toHaveProperty("passwordHash");
     await expect(User.findById(user._id).lean()).resolves.toMatchObject({

@@ -760,7 +760,7 @@ components:
                     type: string
     PublicUser:
       type: object
-      required: [id, email, name, avatarUrl, status, createdAt, updatedAt]
+      required: [id, email, name, avatarUrl, createdAt, updatedAt]
       properties:
         id:
           type: string
@@ -772,9 +772,6 @@ components:
         avatarUrl:
           type: string
           nullable: true
-        status:
-          type: string
-          enum: [active, disabled]
         createdAt:
           type: string
           format: date-time

@@ -313,6 +313,80 @@ describe("Project member management API integration", () => {
     });
   });
 
+  it("serializes concurrent owner demotions and retains one primary owner", async () => {
+    const coOwner = await seedIntegrationUser({
+      email: "concurrent-coowner@example.test",
+    });
+    await authorize(coOwner);
+    await ProjectMember.create({
+      projectId: project._id,
+      userId: coOwner._id,
+      role: "owner",
+    });
+
+    const responses = await Promise.all([
+      request(app)
+        .patch(`/api/v1/projects/${project._id}/members/${coOwner._id}`)
+        .set(asActor(owner))
+        .send({ role: "admin" }),
+      request(app)
+        .patch(`/api/v1/projects/${project._id}/members/${owner._id}`)
+        .set(asActor(coOwner))
+        .send({ role: "admin" }),
+    ]);
+
+    expect(responses.map((response) => response.status).sort()).toEqual([
+      200, 403,
+    ]);
+
+    const remainingOwners = await ProjectMember.find({
+      projectId: project._id,
+      role: "owner",
+    }).lean();
+    const updatedProject = await Project.findById(project._id).lean();
+
+    expect(remainingOwners).toHaveLength(1);
+    expect(updatedProject.owner.toString()).toBe(
+      remainingOwners[0].userId.toString(),
+    );
+  });
+
+  it("serializes concurrent owner removals and retains one primary owner", async () => {
+    const coOwner = await seedIntegrationUser({
+      email: "concurrent-removal-coowner@example.test",
+    });
+    await authorize(coOwner);
+    await ProjectMember.create({
+      projectId: project._id,
+      userId: coOwner._id,
+      role: "owner",
+    });
+
+    const responses = await Promise.all([
+      request(app)
+        .delete(`/api/v1/projects/${project._id}/members/${owner._id}`)
+        .set(asActor(owner)),
+      request(app)
+        .delete(`/api/v1/projects/${project._id}/members/${coOwner._id}`)
+        .set(asActor(coOwner)),
+    ]);
+
+    expect(responses.map((response) => response.status).sort()).toEqual([
+      204, 409,
+    ]);
+
+    const remainingOwners = await ProjectMember.find({
+      projectId: project._id,
+      role: "owner",
+    }).lean();
+    const updatedProject = await Project.findById(project._id).lean();
+
+    expect(remainingOwners).toHaveLength(1);
+    expect(updatedProject.owner.toString()).toBe(
+      remainingOwners[0].userId.toString(),
+    );
+  });
+
   it("enforces validation, CSRF, and cross-project isolation on member endpoints", async () => {
     const otherUser = await seedIntegrationUser();
     const otherProject = await Project.create({

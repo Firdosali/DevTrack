@@ -197,6 +197,82 @@ describe("Issue, comment, and activity API integration", () => {
     ).resolves.toMatchObject({ seq: 8 });
   });
 
+  it("rolls back issue creation and number allocation when activity persistence fails", async () => {
+    const createActivity = vi
+      .spyOn(ActivityEvent, "create")
+      .mockRejectedValueOnce(new Error("activity persistence failed"));
+
+    const response = await request(app)
+      .post(`/api/v1/projects/${project._id}/issues`)
+      .set(asActor(owner))
+      .send({ title: "Must roll back" });
+
+    createActivity.mockRestore();
+    expect(response.status).toBe(500);
+    await expect(
+      Issue.countDocuments({ projectId: project._id }),
+    ).resolves.toBe(0);
+    await expect(
+      ProjectCounter.findOne({ projectId: project._id }).lean(),
+    ).resolves.toBeNull();
+    await expect(
+      ActivityEvent.countDocuments({ projectId: project._id }),
+    ).resolves.toBe(0);
+  });
+
+  it("rolls back a meaningful issue update when activity persistence fails", async () => {
+    const created = await request(app)
+      .post(`/api/v1/projects/${project._id}/issues`)
+      .set(asActor(owner))
+      .send({ title: "Keep original" })
+      .expect(201);
+    const issueId = created.body.data.id;
+    const createActivity = vi
+      .spyOn(ActivityEvent, "create")
+      .mockRejectedValueOnce(new Error("activity persistence failed"));
+
+    const response = await request(app)
+      .patch(`/api/v1/projects/${project._id}/issues/${issueId}`)
+      .set(asActor(owner))
+      .send({ status: "resolved", title: "Do not persist" });
+
+    createActivity.mockRestore();
+    expect(response.status).toBe(500);
+    await expect(Issue.findById(issueId).lean()).resolves.toMatchObject({
+      title: "Keep original",
+      status: "open",
+    });
+    await expect(
+      ActivityEvent.countDocuments({ projectId: project._id, issueId }),
+    ).resolves.toBe(1);
+  });
+
+  it("rolls back comment creation when activity persistence fails", async () => {
+    const created = await request(app)
+      .post(`/api/v1/projects/${project._id}/issues`)
+      .set(asActor(owner))
+      .send({ title: "Comment rollback" })
+      .expect(201);
+    const issueId = created.body.data.id;
+    const createActivity = vi
+      .spyOn(ActivityEvent, "create")
+      .mockRejectedValueOnce(new Error("activity persistence failed"));
+
+    const response = await request(app)
+      .post(`/api/v1/projects/${project._id}/issues/${issueId}/comments`)
+      .set(asActor(owner))
+      .send({ body: "Must roll back" });
+
+    createActivity.mockRestore();
+    expect(response.status).toBe(500);
+    await expect(
+      IssueComment.countDocuments({ projectId: project._id, issueId }),
+    ).resolves.toBe(0);
+    await expect(
+      ActivityEvent.countDocuments({ projectId: project._id, issueId }),
+    ).resolves.toBe(1);
+  });
+
   it("enforces role permissions across viewer, member, admin, owner, and outsider", async () => {
     const created = await request(app)
       .post(`/api/v1/projects/${project._id}/issues`)

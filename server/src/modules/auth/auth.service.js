@@ -14,7 +14,6 @@ function publicUser(user) {
     email: user.email,
     name: user.name,
     avatarUrl: user.avatarUrl,
-    status: user.status,
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
   };

@@ -7,6 +7,7 @@ async function requireProjectPermission({
   projectId,
   userId,
   permission,
+  session,
 }) {
   const allowedRoles = PROJECT_PERMISSION_ROLES[permission];
 
@@ -25,9 +26,18 @@ async function requireProjectPermission({
     );
   }
 
-  const membership = await ProjectMember.findOne({ projectId, userId });
+  let membershipQuery = ProjectMember.findOne({ projectId, userId });
+  if (session && typeof membershipQuery.session === "function") {
+    membershipQuery = membershipQuery.session(session);
+  }
+  const membership = await membershipQuery;
 
-  if (!membership || !(await User.exists({ _id: userId, status: "active" }))) {
+  let activeUserQuery = User.exists({ _id: userId, status: "active" });
+  if (session && typeof activeUserQuery.session === "function") {
+    activeUserQuery = activeUserQuery.session(session);
+  }
+
+  if (!membership || !(await activeUserQuery)) {
     throw new AppError(
       403,
       "PROJECT_ACCESS_DENIED",

@@ -62,7 +62,6 @@ describe("user service", () => {
       email: "user@example.test",
       name: "Allowed Name",
       avatarUrl: "https://example.test/avatar.png",
-      status: "active",
       createdAt: updatedDoc.createdAt,
       updatedAt: updatedDoc.updatedAt,
     });

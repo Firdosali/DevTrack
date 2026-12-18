@@ -1,9 +1,65 @@
+const mongoose = require("mongoose");
 const AppError = require("../../errors/app-error");
 const { Project, ProjectMember, User } = require("../../models");
 const { requireProjectPermission } = require("./project-membership.service");
 const { PROJECT_ROLES } = require("./project.roles");
 
 const MEMBER_USER_FIELDS = "email name avatarUrl status";
+const TRANSACTION_UNSUPPORTED_MESSAGE =
+  "Project ownership changes require MongoDB transaction support.";
+
+function isTransactionUnsupported(error) {
+  return (
+    error?.code === 20 &&
+    /Transaction numbers are only allowed on a replica set member or mongos/i.test(
+      error.message,
+    )
+  );
+}
+
+function attachSession(query, session) {
+  return session && typeof query.session === "function"
+    ? query.session(session)
+    : query;
+}
+
+async function withProjectOwnershipTransaction(projectId, operation) {
+  let session;
+  let result;
+
+  try {
+    session = await mongoose.startSession();
+    await session.withTransaction(async () => {
+      const lock = await Project.updateOne(
+        { _id: projectId },
+        { $inc: { ownerRevision: 1 } },
+        { session, timestamps: false },
+      );
+
+      if (lock.matchedCount !== 1) {
+        throw new AppError(404, "PROJECT_NOT_FOUND", "Project not found.");
+      }
+
+      result = await operation(session);
+    });
+
+    return result;
+  } catch (error) {
+    if (isTransactionUnsupported(error)) {
+      throw new AppError(
+        503,
+        "TRANSACTIONS_REQUIRED",
+        TRANSACTION_UNSUPPORTED_MESSAGE,
+      );
+    }
+
+    throw error;
+  } finally {
+    if (session) {
+      await session.endSession();
+    }
+  }
+}
 
 function formatProjectMember(membership, user) {
   return {
@@ -35,14 +91,33 @@ async function requireExistingProject(projectId) {
   return project;
 }
 
-async function ensureNotFinalOwner({ project, projectId, targetUserId }) {
-  const remainingOwner = await ProjectMember.findOne({
-    projectId,
-    role: PROJECT_ROLES.OWNER,
-    userId: { $ne: targetUserId },
-  })
-    .select("userId")
-    .lean();
+async function loadProject(projectId, session) {
+  const project = await attachSession(
+    Project.findById(projectId).select("owner"),
+    session,
+  ).lean();
+
+  if (!project) {
+    throw new AppError(404, "PROJECT_NOT_FOUND", "Project not found.");
+  }
+
+  return project;
+}
+
+async function ensureNotFinalOwner({
+  project,
+  projectId,
+  targetUserId,
+  session,
+}) {
+  const remainingOwner = await attachSession(
+    ProjectMember.findOne({
+      projectId,
+      role: PROJECT_ROLES.OWNER,
+      userId: { $ne: targetUserId },
+    }).select("userId"),
+    session,
+  ).lean();
 
   if (!remainingOwner) {
     throw new AppError(
@@ -53,11 +128,90 @@ async function ensureNotFinalOwner({ project, projectId, targetUserId }) {
   }
 
   if (project.owner.toString() === targetUserId.toString()) {
-    await Project.updateOne(
+    const updatedProject = await Project.updateOne(
       { _id: projectId, owner: targetUserId },
       { $set: { owner: remainingOwner.userId } },
+      { session },
     );
+
+    if (updatedProject.matchedCount !== 1) {
+      throw new AppError(
+        409,
+        "FINAL_OWNER_REQUIRED",
+        "A project must retain at least one owner.",
+      );
+    }
   }
+}
+
+async function loadTargetUser(targetUserId, session) {
+  return attachSession(
+    User.findById(targetUserId).select(MEMBER_USER_FIELDS),
+    session,
+  ).lean();
+}
+
+async function addOwnerProjectMember({ actorUserId, projectId, input }) {
+  let addedMembership;
+  let targetUser;
+
+  await withProjectOwnershipTransaction(projectId, async (session) => {
+    const actorMembership = await requireProjectPermission({
+      projectId,
+      userId: actorUserId,
+      permission: "manageMembers",
+      session,
+    });
+
+    if (actorMembership.role !== PROJECT_ROLES.OWNER) {
+      throw new AppError(
+        403,
+        "PROJECT_PERMISSION_DENIED",
+        "Only a project owner can assign the owner role.",
+      );
+    }
+
+    targetUser = await attachSession(
+      User.findOne({ email: input.email, status: "active" }).select(
+        MEMBER_USER_FIELDS,
+      ),
+      session,
+    ).lean();
+
+    if (!targetUser) {
+      throw new AppError(
+        404,
+        "USER_NOT_FOUND",
+        "No active user was found with that email.",
+      );
+    }
+
+    const existingMembership = await attachSession(
+      ProjectMember.exists({ projectId, userId: targetUser._id }),
+      session,
+    );
+
+    if (existingMembership) {
+      throw new AppError(
+        409,
+        "DUPLICATE_RESOURCE",
+        "This user is already a member of the project.",
+      );
+    }
+
+    [addedMembership] = await ProjectMember.create(
+      [
+        {
+          projectId,
+          userId: targetUser._id,
+          role: PROJECT_ROLES.OWNER,
+        },
+      ],
+      { session },
+    );
+  });
+
+  return formatProjectMember(addedMembership, targetUser);
 }
 
 async function listProjectMembers({ actorUserId, projectId, query }) {
@@ -118,23 +272,16 @@ async function listProjectMembers({ actorUserId, projectId, query }) {
 }
 
 async function addProjectMember({ actorUserId, projectId, input }) {
-  const actorMembership = await requireProjectPermission({
+  if (input.role === PROJECT_ROLES.OWNER) {
+    return addOwnerProjectMember({ actorUserId, projectId, input });
+  }
+
+  await requireProjectPermission({
     projectId,
     userId: actorUserId,
     permission: "manageMembers",
   });
   await requireExistingProject(projectId);
-
-  if (
-    input.role === PROJECT_ROLES.OWNER &&
-    actorMembership.role !== PROJECT_ROLES.OWNER
-  ) {
-    throw new AppError(
-      403,
-      "PROJECT_PERMISSION_DENIED",
-      "Only a project owner can assign the owner role.",
-    );
-  }
 
   const targetUser = await User.findOne({
     email: input.email,
@@ -179,118 +326,129 @@ async function updateProjectMemberRole({
   targetUserId,
   input,
 }) {
-  const actorMembership = await requireProjectPermission({
-    projectId,
-    userId: actorUserId,
-    permission: "manageMembers",
-  });
-  const project = await requireExistingProject(projectId);
-
-  const targetMembership = await ProjectMember.findOne({
-    projectId,
-    userId: targetUserId,
-  }).lean();
-
-  if (!targetMembership) {
-    throw new AppError(
-      404,
-      "PROJECT_MEMBER_NOT_FOUND",
-      "Project member not found.",
-    );
-  }
-
-  const touchesOwnerRole =
-    targetMembership.role === PROJECT_ROLES.OWNER ||
-    input.role === PROJECT_ROLES.OWNER;
-
-  if (touchesOwnerRole && actorMembership.role !== PROJECT_ROLES.OWNER) {
-    throw new AppError(
-      403,
-      "PROJECT_PERMISSION_DENIED",
-      "Only a project owner can modify owner memberships.",
-    );
-  }
-
-  if (
-    targetMembership.role === PROJECT_ROLES.OWNER &&
-    input.role !== PROJECT_ROLES.OWNER
-  ) {
-    await ensureNotFinalOwner({
-      project,
+  return withProjectOwnershipTransaction(projectId, async (session) => {
+    const actorMembership = await requireProjectPermission({
       projectId,
-      targetUserId,
+      userId: actorUserId,
+      permission: "manageMembers",
+      session,
     });
-  }
+    const targetMembership = await attachSession(
+      ProjectMember.findOne({ projectId, userId: targetUserId }),
+      session,
+    ).lean();
 
-  const [updatedMembership, targetUser] = await Promise.all([
-    ProjectMember.findOneAndUpdate(
-      { _id: targetMembership._id },
-      { $set: { role: input.role } },
-      { returnDocument: "after", runValidators: true },
-    ).lean(),
-    User.findById(targetUserId).select(MEMBER_USER_FIELDS).lean(),
-  ]);
+    if (!targetMembership) {
+      throw new AppError(
+        404,
+        "PROJECT_MEMBER_NOT_FOUND",
+        "Project member not found.",
+      );
+    }
 
-  if (!updatedMembership) {
-    throw new AppError(
-      404,
-      "PROJECT_MEMBER_NOT_FOUND",
-      "Project member not found.",
-    );
-  }
+    const touchesOwnerRole =
+      targetMembership.role === PROJECT_ROLES.OWNER ||
+      input.role === PROJECT_ROLES.OWNER;
 
-  return formatProjectMember(updatedMembership, targetUser);
+    if (touchesOwnerRole && actorMembership.role !== PROJECT_ROLES.OWNER) {
+      throw new AppError(
+        403,
+        "PROJECT_PERMISSION_DENIED",
+        "Only a project owner can modify owner memberships.",
+      );
+    }
+
+    const project = await loadProject(projectId, session);
+
+    if (
+      targetMembership.role === PROJECT_ROLES.OWNER &&
+      input.role !== PROJECT_ROLES.OWNER
+    ) {
+      await ensureNotFinalOwner({
+        project,
+        projectId,
+        targetUserId,
+        session,
+      });
+    }
+
+    const updatedMembership = await attachSession(
+      ProjectMember.findOneAndUpdate(
+        { _id: targetMembership._id, projectId },
+        { $set: { role: input.role } },
+        { returnDocument: "after", runValidators: true, session },
+      ),
+      session,
+    ).lean();
+
+    if (!updatedMembership) {
+      throw new AppError(
+        404,
+        "PROJECT_MEMBER_NOT_FOUND",
+        "Project member not found.",
+      );
+    }
+
+    const targetUser = await loadTargetUser(targetUserId, session);
+    return formatProjectMember(updatedMembership, targetUser);
+  });
 }
 
 async function removeProjectMember({ actorUserId, projectId, targetUserId }) {
-  const actorMembership = await requireProjectPermission({
-    projectId,
-    userId: actorUserId,
-    permission: "manageMembers",
-  });
-  const project = await requireExistingProject(projectId);
-
-  const targetMembership = await ProjectMember.findOne({
-    projectId,
-    userId: targetUserId,
-  }).lean();
-
-  if (!targetMembership) {
-    throw new AppError(
-      404,
-      "PROJECT_MEMBER_NOT_FOUND",
-      "Project member not found.",
-    );
-  }
-
-  if (
-    targetMembership.role === PROJECT_ROLES.OWNER &&
-    actorMembership.role !== PROJECT_ROLES.OWNER
-  ) {
-    throw new AppError(
-      403,
-      "PROJECT_PERMISSION_DENIED",
-      "Only a project owner can remove a project owner.",
-    );
-  }
-
-  if (targetMembership.role === PROJECT_ROLES.OWNER) {
-    await ensureNotFinalOwner({
-      project,
+  await withProjectOwnershipTransaction(projectId, async (session) => {
+    const actorMembership = await requireProjectPermission({
       projectId,
-      targetUserId,
+      userId: actorUserId,
+      permission: "manageMembers",
+      session,
     });
-  }
+    const targetMembership = await attachSession(
+      ProjectMember.findOne({ projectId, userId: targetUserId }),
+      session,
+    ).lean();
 
-  const deletion = await ProjectMember.deleteOne({ _id: targetMembership._id });
+    if (!targetMembership) {
+      throw new AppError(
+        404,
+        "PROJECT_MEMBER_NOT_FOUND",
+        "Project member not found.",
+      );
+    }
 
-  if (deletion.deletedCount !== 1) {
-    throw new AppError(
-      404,
-      "PROJECT_MEMBER_NOT_FOUND",
-      "Project member not found.",
+    if (
+      targetMembership.role === PROJECT_ROLES.OWNER &&
+      actorMembership.role !== PROJECT_ROLES.OWNER
+    ) {
+      throw new AppError(
+        403,
+        "PROJECT_PERMISSION_DENIED",
+        "Only a project owner can remove a project owner.",
+      );
+    }
+
+    if (targetMembership.role === PROJECT_ROLES.OWNER) {
+      const project = await loadProject(projectId, session);
+      await ensureNotFinalOwner({
+        project,
+        projectId,
+        targetUserId,
+        session,
+      });
+    }
+
+    const deletion = await ProjectMember.deleteOne(
+      { _id: targetMembership._id, projectId },
+      { session },
     );
-  }
+
+    if (deletion.deletedCount !== 1) {
+      throw new AppError(
+        404,
+        "PROJECT_MEMBER_NOT_FOUND",
+        "Project member not found.",
+      );
+    }
+  });
 }
 
 module.exports = {

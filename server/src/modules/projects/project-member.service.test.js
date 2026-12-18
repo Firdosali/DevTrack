@@ -6,19 +6,25 @@ const projectId = new mongoose.Types.ObjectId();
 const actorUserId = new mongoose.Types.ObjectId();
 const targetUserId = new mongoose.Types.ObjectId();
 
+function mockTransaction() {
+  const session = {
+    withTransaction: vi.fn((operation) => operation()),
+    endSession: vi.fn().mockResolvedValue(undefined),
+  };
+  vi.spyOn(mongoose, "startSession").mockResolvedValue(session);
+  vi.spyOn(Project, "updateOne").mockResolvedValue({ matchedCount: 1 });
+  return session;
+}
+
 describe("project member service", () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
   it("denies admins from assigning the owner role when adding members", async () => {
+    mockTransaction();
     vi.spyOn(ProjectMember, "findOne").mockResolvedValue({ role: "admin" });
     vi.spyOn(User, "exists").mockResolvedValue({ _id: actorUserId });
-    vi.spyOn(Project, "findById").mockReturnValue({
-      select: vi.fn().mockReturnValue({
-        lean: vi.fn().mockResolvedValue({ _id: projectId, owner: actorUserId }),
-      }),
-    });
     const findTargetUser = vi.spyOn(User, "findOne");
 
     await expect(
@@ -37,6 +43,7 @@ describe("project member service", () => {
   });
 
   it("blocks demoting the final owner", async () => {
+    mockTransaction();
     const memberFindOne = vi.spyOn(ProjectMember, "findOne");
     memberFindOne
       .mockResolvedValueOnce({ role: "owner" })
@@ -80,6 +87,7 @@ describe("project member service", () => {
   });
 
   it("blocks removing the final owner", async () => {
+    mockTransaction();
     const memberFindOne = vi.spyOn(ProjectMember, "findOne");
     memberFindOne
       .mockResolvedValueOnce({ role: "owner" })

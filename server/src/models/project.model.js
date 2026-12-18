@@ -27,6 +27,14 @@ const projectSchema = new mongoose.Schema(
       ref: "User",
       required: true,
     },
+    // Serializes owner changes without exposing a revision in project responses.
+    ownerRevision: {
+      type: Number,
+      default: 0,
+      min: 0,
+      validate: Number.isInteger,
+      select: false,
+    },
     status: {
       type: String,
       enum: ["active", "archived"],

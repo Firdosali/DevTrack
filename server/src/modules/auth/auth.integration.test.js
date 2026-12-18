@@ -79,9 +79,16 @@ describe("Authentication API integration", () => {
     expect(response.body.data).toMatchObject({
       name: "Test User",
       email: "test@example.test",
-      status: "active",
       avatarUrl: null,
     });
+    expect(Object.keys(response.body.data).sort()).toEqual([
+      "avatarUrl",
+      "createdAt",
+      "email",
+      "id",
+      "name",
+      "updatedAt",
+    ]);
     expect(response.body.data).not.toHaveProperty("passwordHash");
     const storedUser = await User.findOne({
       email: "test@example.test",
@@ -121,8 +128,16 @@ describe("Authentication API integration", () => {
     expect(response.body.data).toMatchObject({
       id: user._id.toString(),
       email: user.email,
-      status: "active",
     });
+    expect(Object.keys(response.body.data).sort()).toEqual([
+      "avatarUrl",
+      "createdAt",
+      "email",
+      "id",
+      "name",
+      "updatedAt",
+    ]);
+    expect(response.body.data).not.toHaveProperty("status");
     expect(JSON.stringify(response.body)).not.toContain("passwordHash");
     expect(JSON.stringify(response.body)).not.toContain("devtrack.access");
     expect(response.headers["set-cookie"]).toEqual(
@@ -166,6 +181,14 @@ describe("Authentication API integration", () => {
       id: user._id.toString(),
       email: user.email,
     });
+    expect(Object.keys(currentUser.body.data).sort()).toEqual([
+      "avatarUrl",
+      "createdAt",
+      "email",
+      "id",
+      "name",
+      "updatedAt",
+    ]);
 
     await request(app).post("/api/v1/auth/logout").set(headers).expect(204);
     const revokedSession = await request(app)

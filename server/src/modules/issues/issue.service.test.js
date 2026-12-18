@@ -14,12 +14,22 @@ const projectId = new mongoose.Types.ObjectId();
 const issueId = new mongoose.Types.ObjectId();
 const actorUserId = new mongoose.Types.ObjectId();
 
+function mockTransaction() {
+  const session = {
+    withTransaction: vi.fn((operation) => operation()),
+    endSession: vi.fn().mockResolvedValue(undefined),
+  };
+  vi.spyOn(mongoose, "startSession").mockResolvedValue(session);
+  return session;
+}
+
 describe("issue service", () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
   it("retries initial counter upsert duplicate key conflict when creating an issue", async () => {
+    mockTransaction();
     vi.spyOn(ProjectMember, "findOne").mockResolvedValue({ role: "member" });
     vi.spyOn(User, "exists").mockResolvedValue({ _id: actorUserId });
     vi.spyOn(Project, "exists").mockResolvedValue({ _id: projectId });
@@ -49,7 +59,7 @@ describe("issue service", () => {
       labels: [],
       dueDate: null,
     };
-    vi.spyOn(Issue, "create").mockResolvedValue(createdIssue);
+    vi.spyOn(Issue, "create").mockResolvedValue([createdIssue]);
     vi.spyOn(ActivityEvent, "create").mockResolvedValue({});
     vi.spyOn(Issue, "findOne").mockReturnValue({
       populate: vi.fn().mockReturnValue({
@@ -80,6 +90,7 @@ describe("issue service", () => {
   });
 
   it("does not append an ActivityEvent when an update introduces no effective change", async () => {
+    mockTransaction();
     vi.spyOn(ProjectMember, "findOne").mockResolvedValue({ role: "member" });
     vi.spyOn(User, "exists").mockResolvedValue({ _id: actorUserId });
     vi.spyOn(Project, "exists").mockResolvedValue({ _id: projectId });
