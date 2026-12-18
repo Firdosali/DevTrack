@@ -1,6 +1,14 @@
 const mongoose = require("mongoose");
 const AppError = require("../../errors/app-error");
-const { Project, ProjectMember, User } = require("../../models");
+const {
+  ActivityEvent,
+  Issue,
+  IssueComment,
+  Project,
+  ProjectCounter,
+  ProjectMember,
+  User,
+} = require("../../models");
 const projectService = require("./project.service");
 
 const projectId = new mongoose.Types.ObjectId();
@@ -16,7 +24,9 @@ describe("project service", () => {
     const activeUser = vi.spyOn(User, "exists").mockResolvedValue({
       _id: actorUserId,
     });
-    const createProject = vi.spyOn(Project, "create").mockResolvedValue(project);
+    const createProject = vi
+      .spyOn(Project, "create")
+      .mockResolvedValue(project);
     const createMembership = vi
       .spyOn(ProjectMember, "create")
       .mockResolvedValue({});
@@ -232,6 +242,18 @@ describe("project service", () => {
     const deleteMemberships = vi
       .spyOn(ProjectMember, "deleteMany")
       .mockResolvedValue({ deletedCount: 1 });
+    const deleteIssues = vi
+      .spyOn(Issue, "deleteMany")
+      .mockResolvedValue({ deletedCount: 0 });
+    const deleteComments = vi
+      .spyOn(IssueComment, "deleteMany")
+      .mockResolvedValue({ deletedCount: 0 });
+    const deleteActivities = vi
+      .spyOn(ActivityEvent, "deleteMany")
+      .mockResolvedValue({ deletedCount: 0 });
+    const deleteCounters = vi
+      .spyOn(ProjectCounter, "deleteMany")
+      .mockResolvedValue({ deletedCount: 0 });
     const projectQuery = {
       session: vi.fn().mockResolvedValue(deletedProject),
     };
@@ -253,14 +275,12 @@ describe("project service", () => {
     expect(startSession).toHaveBeenCalledOnce();
     expect(findProject).toHaveBeenCalledWith(projectId);
     expect(projectQuery.session).toHaveBeenCalledWith(session);
-    expect(deleteProject).toHaveBeenCalledWith(
-      { _id: projectId },
-      { session },
-    );
-    expect(deleteMemberships).toHaveBeenCalledWith(
-      { projectId },
-      { session },
-    );
+    expect(deleteProject).toHaveBeenCalledWith({ _id: projectId }, { session });
+    expect(deleteMemberships).toHaveBeenCalledWith({ projectId }, { session });
+    expect(deleteIssues).toHaveBeenCalledWith({ projectId }, { session });
+    expect(deleteComments).toHaveBeenCalledWith({ projectId }, { session });
+    expect(deleteActivities).toHaveBeenCalledWith({ projectId }, { session });
+    expect(deleteCounters).toHaveBeenCalledWith({ projectId }, { session });
     expect(session.endSession).toHaveBeenCalledOnce();
   });
 
@@ -319,6 +339,14 @@ describe("project service", () => {
     const deleteMemberships = vi
       .spyOn(ProjectMember, "deleteMany")
       .mockRejectedValue(transactionError);
+    vi.spyOn(Issue, "deleteMany").mockResolvedValue({ deletedCount: 0 });
+    vi.spyOn(IssueComment, "deleteMany").mockResolvedValue({ deletedCount: 0 });
+    vi.spyOn(ActivityEvent, "deleteMany").mockResolvedValue({
+      deletedCount: 0,
+    });
+    vi.spyOn(ProjectCounter, "deleteMany").mockResolvedValue({
+      deletedCount: 0,
+    });
 
     await expect(
       projectService.deleteProject({ actorUserId, projectId }),

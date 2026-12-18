@@ -1,6 +1,14 @@
 const mongoose = require("mongoose");
 const AppError = require("../../errors/app-error");
-const { Project, ProjectMember, User } = require("../../models");
+const {
+  ActivityEvent,
+  Issue,
+  IssueComment,
+  Project,
+  ProjectCounter,
+  ProjectMember,
+  User,
+} = require("../../models");
 const { requireProjectPermission } = require("./project-membership.service");
 
 const PROJECT_FIELDS = "name key description owner status createdAt updatedAt";
@@ -189,16 +197,19 @@ async function deleteProject({ actorUserId, projectId }) {
         throw new AppError(404, "PROJECT_NOT_FOUND", "Project not found.");
       }
 
-      const deletion = await Project.deleteOne(
-        { _id: projectId },
-        { session },
-      );
+      const deletion = await Project.deleteOne({ _id: projectId }, { session });
 
       if (deletion.deletedCount !== 1) {
         throw new AppError(404, "PROJECT_NOT_FOUND", "Project not found.");
       }
 
-      await ProjectMember.deleteMany({ projectId }, { session });
+      await Promise.all([
+        ProjectMember.deleteMany({ projectId }, { session }),
+        Issue.deleteMany({ projectId }, { session }),
+        IssueComment.deleteMany({ projectId }, { session }),
+        ActivityEvent.deleteMany({ projectId }, { session }),
+        ProjectCounter.deleteMany({ projectId }, { session }),
+      ]);
       deletedProject = project;
     });
 

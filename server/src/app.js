@@ -8,6 +8,7 @@ const AppError = require("./errors/app-error");
 const { errorHandler } = require("./middleware/error-handler");
 const authRoutes = require("./modules/auth/auth.routes");
 const projectRoutes = require("./modules/projects/project.routes");
+const userRoutes = require("./modules/users/user.routes");
 
 const app = express();
 
@@ -50,6 +51,7 @@ app.get("/api/health/db", async (_request, response) => {
 });
 
 app.use("/api/v1/auth", authRoutes);
+app.use("/api/v1/users", userRoutes);
 app.use("/api/v1/projects", projectRoutes);
 
 app.use((_request, _response, next) => {

@@ -3,7 +3,14 @@ const mongoose = require("mongoose");
 const request = require("supertest");
 const app = require("../../app");
 const { checkDatabaseHealth } = require("../../config/database");
-const { Project, ProjectMember } = require("../../models");
+const {
+  ActivityEvent,
+  Issue,
+  IssueComment,
+  Project,
+  ProjectCounter,
+  ProjectMember,
+} = require("../../models");
 const {
   authenticateIntegrationUser,
   clearIntegrationDatabase,
@@ -154,7 +161,6 @@ describe("Project API integration", () => {
   });
 
   it("returns 409 for duplicate project keys", async () => {
-
     await request(app)
       .post("/api/v1/projects")
       .set(asActor(owner))
@@ -223,7 +229,7 @@ describe("Project API integration", () => {
     expect(archived.body.data.status).toBe("archived");
   });
 
-  it("permanently deletes a project and its memberships transactionally", async () => {
+  it("permanently deletes a project and its memberships, issues, comments, activities, and counters transactionally", async () => {
     const project = await Project.create({
       name: "Delete",
       key: "DEL",
@@ -235,6 +241,30 @@ describe("Project API integration", () => {
       role: "owner",
     });
 
+    const createdIssue = await request(app)
+      .post(`/api/v1/projects/${project._id}/issues`)
+      .set(asActor(owner))
+      .send({ title: "Orphan check issue" })
+      .expect(201);
+    await request(app)
+      .post(
+        `/api/v1/projects/${project._id}/issues/${createdIssue.body.data.id}/comments`,
+      )
+      .set(asActor(owner))
+      .send({ body: "Comment to clean up" })
+      .expect(201);
+
+    const otherProject = await request(app)
+      .post("/api/v1/projects")
+      .set(asActor(owner))
+      .send({ name: "Keep", key: "KEEP" })
+      .expect(201);
+    await request(app)
+      .post(`/api/v1/projects/${otherProject.body.data._id}/issues`)
+      .set(asActor(owner))
+      .send({ title: "Unrelated issue" })
+      .expect(201);
+
     const response = await request(app)
       .delete(`/api/v1/projects/${project._id}`)
       .set(asActor(owner));
@@ -244,6 +274,25 @@ describe("Project API integration", () => {
     await expect(
       ProjectMember.countDocuments({ projectId: project._id }),
     ).resolves.toBe(0);
+    await expect(
+      Issue.countDocuments({ projectId: project._id }),
+    ).resolves.toBe(0);
+    await expect(
+      IssueComment.countDocuments({ projectId: project._id }),
+    ).resolves.toBe(0);
+    await expect(
+      ActivityEvent.countDocuments({ projectId: project._id }),
+    ).resolves.toBe(0);
+    await expect(
+      ProjectCounter.countDocuments({ projectId: project._id }),
+    ).resolves.toBe(0);
+
+    await expect(
+      Issue.countDocuments({ projectId: otherProject.body.data._id }),
+    ).resolves.toBe(1);
+    await expect(
+      ProjectCounter.countDocuments({ projectId: otherProject.body.data._id }),
+    ).resolves.toBe(1);
   });
 
   it("rejects malformed identifiers and unsafe query parameters", async () => {

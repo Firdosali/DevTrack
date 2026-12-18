@@ -5,10 +5,7 @@ const { errorHandler } = require("../../middleware/error-handler");
 const createDevelopmentActorHeaderMiddleware = require("../../middleware/development-actor-header");
 const { ProjectMember, User } = require("../../models");
 const { requireProjectPermission } = require("./project-membership.service");
-const {
-  PROJECT_PERMISSION_ROLES,
-  PROJECT_ROLES,
-} = require("./project.roles");
+const { PROJECT_PERMISSION_ROLES, PROJECT_ROLES } = require("./project.roles");
 
 describe("development actor header", () => {
   function createApp(nodeEnv) {
@@ -66,6 +63,10 @@ describe("project role permissions", () => {
   it("defines the approved role-to-permission matrix", () => {
     expect(PROJECT_PERMISSION_ROLES).toEqual({
       read: ["owner", "admin", "member", "viewer"],
+      createIssue: ["owner", "admin", "member"],
+      updateIssue: ["owner", "admin", "member"],
+      deleteIssue: ["owner", "admin"],
+      createComment: ["owner", "admin", "member"],
       update: ["owner", "admin"],
       manageMembers: ["owner", "admin"],
       archive: ["owner"],

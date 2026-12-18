@@ -4,7 +4,16 @@ const jwt = require("jsonwebtoken");
 const mongoose = require("mongoose");
 const { MongoMemoryReplSet } = require("mongodb-memory-server");
 const { connectDatabase, disconnectDatabase } = require("../config/database");
-const { AuthSession, Project, ProjectMember, User } = require("../models");
+const {
+  ActivityEvent,
+  AuthSession,
+  Issue,
+  IssueComment,
+  Project,
+  ProjectCounter,
+  ProjectMember,
+  User,
+} = require("../models");
 
 let replicaSet;
 const INTEGRATION_TEST_PASSWORD = "Integration-test-password-123";
@@ -25,9 +34,16 @@ async function startIntegrationDatabase() {
 
   await connectDatabase(replicaSet.getUri("devtrack-integration-test"));
   await Promise.all(
-    Object.values({ AuthSession, Project, ProjectMember, User }).map((model) =>
-      model.init(),
-    ),
+    Object.values({
+      ActivityEvent,
+      AuthSession,
+      Issue,
+      IssueComment,
+      Project,
+      ProjectCounter,
+      ProjectMember,
+      User,
+    }).map((model) => model.init()),
   );
 }
 
@@ -45,7 +61,9 @@ async function clearIntegrationDatabase() {
 
 async function seedIntegrationUser(overrides = {}) {
   if (!replicaSet || mongoose.connection.readyState !== 1) {
-    throw new Error("Test users can only be seeded into the isolated test database.");
+    throw new Error(
+      "Test users can only be seeded into the isolated test database.",
+    );
   }
 
   return User.create({
@@ -60,7 +78,9 @@ async function authenticateIntegrationUser(user) {
   const csrfToken = randomBytes(32).toString("hex");
   const session = await AuthSession.create({
     userId: user._id,
-    expiresAt: new Date(Date.now() + TEST_AUTH_CONFIG.JWT_ACCESS_TOKEN_TTL * 1000),
+    expiresAt: new Date(
+      Date.now() + TEST_AUTH_CONFIG.JWT_ACCESS_TOKEN_TTL * 1000,
+    ),
     csrfTokenHash: createHash("sha256").update(csrfToken).digest("hex"),
   });
   const accessToken = jwt.sign(

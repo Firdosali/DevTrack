@@ -1,5 +1,14 @@
 const mongoose = require("mongoose");
-const { AuthSession, Project, ProjectMember, User } = require("./index");
+const {
+  ActivityEvent,
+  AuthSession,
+  Issue,
+  IssueComment,
+  Project,
+  ProjectCounter,
+  ProjectMember,
+  User,
+} = require("./index");
 
 describe("User model", () => {
   it("normalizes email and applies default status with timestamps enabled", () => {
@@ -159,5 +168,60 @@ describe("ProjectMember model", () => {
       { projectId: 1, userId: 1 },
       expect.objectContaining({ unique: true }),
     ]);
+  });
+});
+
+describe("Issue, ProjectCounter, IssueComment, and ActivityEvent models", () => {
+  it("declares Issue defaults, bounds, and unique project/number and query indexes", async () => {
+    const projectId = new mongoose.Types.ObjectId();
+    const reporter = new mongoose.Types.ObjectId();
+    const issue = new Issue({
+      projectId,
+      number: 1,
+      title: " Fix login timing ",
+      reporter,
+      labels: [" security ", "auth"],
+    });
+
+    await expect(issue.validate()).resolves.toBeUndefined();
+    expect(issue.title).toBe("Fix login timing");
+    expect(issue.status).toBe("open");
+    expect(issue.priority).toBe("medium");
+    expect(issue.description).toBe("");
+    expect(issue.assignee).toBeNull();
+    expect(issue.dueDate).toBeNull();
+    expect(issue.labels).toEqual(["security", "auth"]);
+
+    const indexes = Issue.schema.indexes();
+    expect(indexes).toContainEqual([
+      { projectId: 1, number: 1 },
+      expect.objectContaining({ unique: true }),
+    ]);
+    expect(indexes).toContainEqual([
+      { projectId: 1, status: 1, priority: 1, updatedAt: -1 },
+      {},
+    ]);
+    expect(indexes).toContainEqual([
+      { projectId: 1, assignee: 1, status: 1 },
+      {},
+    ]);
+    expect(indexes).toContainEqual([{ projectId: 1, createdAt: -1 }, {}]);
+  });
+
+  it("declares unique project counter index and chronological comment/activity indexes", () => {
+    expect(ProjectCounter.schema.indexes()).toContainEqual([
+      { projectId: 1 },
+      expect.objectContaining({ unique: true }),
+    ]);
+    expect(IssueComment.schema.indexes()).toContainEqual([
+      { projectId: 1, issueId: 1, createdAt: 1 },
+      {},
+    ]);
+    expect(ActivityEvent.schema.indexes()).toContainEqual([
+      { projectId: 1, issueId: 1, createdAt: 1 },
+      {},
+    ]);
+    expect(ActivityEvent.schema.path("type").options.immutable).toBe(true);
+    expect(ActivityEvent.schema.path("changes").options.immutable).toBe(true);
   });
 });

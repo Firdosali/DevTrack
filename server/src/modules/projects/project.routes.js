@@ -1,6 +1,8 @@
 const express = require("express");
 const authenticate = require("../../middleware/authenticate");
 const validateRequest = require("../../middleware/validate-request");
+const issueRoutes = require("../issues/issue.routes");
+const projectMemberRoutes = require("./project-member.routes");
 const projectController = require("./project.controller");
 const {
   createProjectRequestSchema,
@@ -27,10 +29,7 @@ router
 
 router
   .route("/:projectId")
-  .get(
-    validateRequest(getProjectRequestSchema),
-    projectController.getProject,
-  )
+  .get(validateRequest(getProjectRequestSchema), projectController.getProject)
   .patch(
     validateRequest(updateProjectRequestSchema),
     projectController.updateProject,
@@ -45,5 +44,8 @@ router.post(
   validateRequest(projectActionRequestSchema),
   projectController.archiveProject,
 );
+
+router.use("/:projectId/members", projectMemberRoutes);
+router.use("/:projectId/issues", issueRoutes);
 
 module.exports = router;
