@@ -211,5 +211,41 @@ describe("API client", () => {
         }),
       ).toThrow(/Production cannot use a loopback\/localhost API host/);
     });
+
+    it("accepts a same-origin relative API base path in production", () => {
+      expect(resolveApiBaseUrl({ VITE_API_URL: "/api/v1", PROD: true })).toBe(
+        "/api/v1",
+      );
+      expect(resolveApiBaseUrl({ VITE_API_URL: "/api/v1/", PROD: true })).toBe(
+        "/api/v1",
+      );
+    });
+
+    it("accepts a same-origin relative API base path in development", () => {
+      expect(resolveApiBaseUrl({ VITE_API_URL: "/api/v1", PROD: false })).toBe(
+        "/api/v1",
+      );
+    });
+
+    it("rejects a protocol-relative URL in production", () => {
+      expect(() =>
+        resolveApiBaseUrl({
+          VITE_API_URL: "//evil.example.com/api/v1",
+          PROD: true,
+        }),
+      ).toThrow(/Invalid VITE_API_URL/);
+    });
+
+    it("rejects invalid VITE_API_URL values in production", () => {
+      expect(() =>
+        resolveApiBaseUrl({ VITE_API_URL: "not-a-url", PROD: true }),
+      ).toThrow(/Invalid VITE_API_URL/);
+      expect(() =>
+        resolveApiBaseUrl({
+          VITE_API_URL: "ht tp://example.com/api/v1",
+          PROD: true,
+        }),
+      ).toThrow(/Invalid VITE_API_URL/);
+    });
   });
 });
