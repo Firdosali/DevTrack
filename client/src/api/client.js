@@ -16,6 +16,19 @@ function isLoopbackHostname(hostname) {
 function resolveApiBaseUrl(env = import.meta.env) {
   const apiUrl = env.VITE_API_URL;
   if (apiUrl) {
+    if (
+      apiUrl.startsWith("/") &&
+      !apiUrl.startsWith("//") &&
+      !apiUrl.includes("\\")
+    ) {
+      return apiUrl.replace(/\/+$/, "");
+    }
+    if (apiUrl.startsWith("//") || apiUrl.includes("\\")) {
+      throw new Error(
+        `Invalid VITE_API_URL: "${apiUrl}". Use a same-origin path such as /api/v1 or an absolute http(s) URL.`,
+      );
+    }
+
     let parsed;
     try {
       parsed = new URL(apiUrl);
