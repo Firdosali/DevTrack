@@ -1,7 +1,65 @@
-const API_BASE_URL = (
-  import.meta.env.VITE_API_URL || "http://localhost:3001/api/v1"
-).replace(/\/+$/, "");
+const LOCALHOST_HOSTNAMES = new Set([
+  "localhost",
+  "127.0.0.1",
+  "0.0.0.0",
+  "::1",
+]);
+
+function isLoopbackHostname(hostname) {
+  return (
+    LOCALHOST_HOSTNAMES.has(hostname) ||
+    hostname.startsWith("127.") ||
+    hostname === "::1"
+  );
+}
+
+function resolveApiBaseUrl(env = import.meta.env) {
+  const apiUrl = env.VITE_API_URL;
+  if (apiUrl) {
+    let parsed;
+    try {
+      parsed = new URL(apiUrl);
+    } catch {
+      throw new Error(
+        `Invalid VITE_API_URL: "${apiUrl}". Must be a valid HTTP(S) URL.`,
+      );
+    }
+
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      throw new Error(
+        `Invalid VITE_API_URL: "${apiUrl}". Only http:// and https:// URLs are supported.`,
+      );
+    }
+
+    if (env.PROD) {
+      if (parsed.protocol !== "https:") {
+        throw new Error(
+          `Invalid VITE_API_URL: "${apiUrl}". Production requires https://.`,
+        );
+      }
+      if (isLoopbackHostname(parsed.hostname)) {
+        throw new Error(
+          `Invalid VITE_API_URL: "${apiUrl}". Production cannot use a loopback/localhost API host.`,
+        );
+      }
+    }
+
+    return apiUrl.replace(/\/+$/, "");
+  }
+
+  if (env.PROD) {
+    throw new Error(
+      "VITE_API_URL is required in production. Set it to your backend base URL, e.g. https://api.example.com/api/v1",
+    );
+  }
+
+  return "http://localhost:3001/api/v1";
+}
+
+const API_BASE_URL = resolveApiBaseUrl();
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+export { resolveApiBaseUrl };
 
 export class ApiError extends Error {
   constructor({
