@@ -35,7 +35,7 @@ function cookieOptions(config, httpOnly) {
   return {
     httpOnly,
     secure: config.NODE_ENV === "production",
-    sameSite: "lax",
+    sameSite: config.NODE_ENV === "production" ? "none" : "lax",
     path: "/api/v1",
     maxAge: config.JWT_ACCESS_TOKEN_TTL * 1000,
   };

@@ -553,7 +553,7 @@ describe("Authentication API integration", () => {
       expect(loginCookies).toHaveLength(2);
       for (const cookie of loginCookies) {
         expect(cookie).toContain("Secure");
-        expect(cookie).toContain("SameSite=Lax");
+        expect(cookie).toContain("SameSite=None");
         expect(cookie).toContain("Path=/api/v1");
       }
 
@@ -570,6 +570,22 @@ describe("Authentication API integration", () => {
       }
     } finally {
       app.locals.config = previousConfig;
+    }
+  });
+
+  it("does not set Secure on cookies when NODE_ENV is not production", async () => {
+    const user = await seedIntegrationUser();
+    const login = await request(app)
+      .post("/api/v1/auth/login")
+      .send({ email: user.email, password: INTEGRATION_TEST_PASSWORD });
+
+    expect(login.status).toBe(200);
+    const loginCookies = login.headers["set-cookie"];
+    expect(loginCookies).toHaveLength(2);
+    for (const cookie of loginCookies) {
+      expect(cookie).not.toContain("Secure");
+      expect(cookie).toContain("SameSite=Lax");
+      expect(cookie).toContain("Path=/api/v1");
     }
   });
 

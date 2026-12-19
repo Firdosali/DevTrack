@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, apiRequest, withQuery } from "./client";
+import { ApiError, apiRequest, resolveApiBaseUrl, withQuery } from "./client";
 
 function jsonResponse(status, payload, headers = {}) {
   return {
@@ -125,5 +125,91 @@ describe("API client", () => {
       }),
     ).toBe("/projects?limit=20&page=2&sortOrder=desc");
     expect(withQuery("/projects")).toBe("/projects");
+  });
+
+  describe("resolveApiBaseUrl", () => {
+    it("uses VITE_API_URL when set and strips trailing slashes", () => {
+      expect(
+        resolveApiBaseUrl({
+          VITE_API_URL: "https://api.example.com/api/v1///",
+          PROD: false,
+        }),
+      ).toBe("https://api.example.com/api/v1");
+      expect(
+        resolveApiBaseUrl({
+          VITE_API_URL: "http://localhost:3001/api/v1/",
+          PROD: false,
+        }),
+      ).toBe("http://localhost:3001/api/v1");
+    });
+
+    it("rejects an invalid VITE_API_URL", () => {
+      expect(() =>
+        resolveApiBaseUrl({ VITE_API_URL: "not-a-url", PROD: false }),
+      ).toThrow(/Invalid VITE_API_URL/);
+      expect(() =>
+        resolveApiBaseUrl({ VITE_API_URL: "ht tp://example.com", PROD: false }),
+      ).toThrow(/Invalid VITE_API_URL/);
+    });
+
+    it("throws in production when VITE_API_URL is missing", () => {
+      expect(() =>
+        resolveApiBaseUrl({ VITE_API_URL: undefined, PROD: true }),
+      ).toThrow(/VITE_API_URL is required in production/);
+    });
+
+    it("falls back to localhost in non-production when VITE_API_URL is missing", () => {
+      expect(resolveApiBaseUrl({ VITE_API_URL: undefined, PROD: false })).toBe(
+        "http://localhost:3001/api/v1",
+      );
+      expect(resolveApiBaseUrl({ VITE_API_URL: "", PROD: false })).toBe(
+        "http://localhost:3001/api/v1",
+      );
+    });
+
+    it("accepts a valid production HTTPS URL", () => {
+      expect(
+        resolveApiBaseUrl({
+          VITE_API_URL: "https://api.example.com/api/v1",
+          PROD: true,
+        }),
+      ).toBe("https://api.example.com/api/v1");
+    });
+
+    it("rejects an HTTP URL in production", () => {
+      expect(() =>
+        resolveApiBaseUrl({
+          VITE_API_URL: "http://api.example.com/api/v1",
+          PROD: true,
+        }),
+      ).toThrow(/Production requires https/);
+    });
+
+    it("rejects an FTP URL in production", () => {
+      expect(() =>
+        resolveApiBaseUrl({
+          VITE_API_URL: "ftp://api.example.com/api/v1",
+          PROD: true,
+        }),
+      ).toThrow(/Only http:\/\/ and https:\/\/ URLs are supported/);
+    });
+
+    it("rejects an FTP URL in development", () => {
+      expect(() =>
+        resolveApiBaseUrl({
+          VITE_API_URL: "ftp://api.example.com/api/v1",
+          PROD: false,
+        }),
+      ).toThrow(/Only http:\/\/ and https:\/\/ URLs are supported/);
+    });
+
+    it("rejects a localhost API host in production", () => {
+      expect(() =>
+        resolveApiBaseUrl({
+          VITE_API_URL: "https://localhost:3001/api/v1",
+          PROD: true,
+        }),
+      ).toThrow(/Production cannot use a loopback\/localhost API host/);
+    });
   });
 });
