@@ -31,14 +31,23 @@ function getAuthConfig(request) {
   return config;
 }
 
-function cookieOptions(config, httpOnly) {
+const ACCESS_COOKIE_PATH = "/api/v1";
+const CSRF_COOKIE_PATH = "/";
+
+function cookieOptions(config, httpOnly, path) {
   return {
     httpOnly,
     secure: config.NODE_ENV === "production",
     sameSite: config.NODE_ENV === "production" ? "none" : "lax",
-    path: "/api/v1",
+    path,
     maxAge: config.JWT_ACCESS_TOKEN_TTL * 1000,
   };
+}
+
+function clearCookieOptions(config, httpOnly, path) {
+  const options = cookieOptions(config, httpOnly, path);
+  delete options.maxAge;
+  return options;
 }
 
 function createCsrfToken() {
@@ -50,15 +59,27 @@ function hashCsrfToken(token) {
 }
 
 function setSessionCookies(response, config, accessToken, csrfToken) {
-  response.cookie("devtrack.access", accessToken, cookieOptions(config, true));
-  response.cookie("devtrack.csrf", csrfToken, cookieOptions(config, false));
+  response.cookie(
+    "devtrack.access",
+    accessToken,
+    cookieOptions(config, true, ACCESS_COOKIE_PATH),
+  );
+  response.cookie(
+    "devtrack.csrf",
+    csrfToken,
+    cookieOptions(config, false, CSRF_COOKIE_PATH),
+  );
 }
 
 function clearSessionCookies(response, config) {
-  const options = cookieOptions(config, false);
-  delete options.maxAge;
-  response.clearCookie("devtrack.access", { ...options, httpOnly: true });
-  response.clearCookie("devtrack.csrf", options);
+  response.clearCookie(
+    "devtrack.access",
+    clearCookieOptions(config, true, ACCESS_COOKIE_PATH),
+  );
+  response.clearCookie(
+    "devtrack.csrf",
+    clearCookieOptions(config, false, CSRF_COOKIE_PATH),
+  );
 }
 
 async function register({ input }) {

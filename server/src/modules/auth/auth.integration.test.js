@@ -13,6 +13,14 @@ const {
   TEST_AUTH_CONFIG,
 } = require("../../test/integration-database");
 
+function cookiePath(cookie) {
+  const pathAttribute = cookie
+    .split(";")
+    .map((part) => part.trim())
+    .find((part) => part.startsWith("Path="));
+  return pathAttribute?.slice("Path=".length);
+}
+
 function sessionHeaders(response) {
   const cookies = response.headers["set-cookie"].map(
     (cookie) => cookie.split(";")[0],
@@ -146,8 +154,20 @@ describe("Authentication API integration", () => {
         expect.stringContaining("devtrack.csrf="),
       ]),
     );
-    expect(response.headers["set-cookie"][0]).toContain("HttpOnly");
-    expect(response.headers["set-cookie"][0]).toContain("SameSite=Lax");
+    const setCookies = response.headers["set-cookie"];
+    const accessCookie = setCookies.find((cookie) =>
+      cookie.startsWith("devtrack.access="),
+    );
+    const csrfCookie = setCookies.find((cookie) =>
+      cookie.startsWith("devtrack.csrf="),
+    );
+
+    expect(accessCookie).toContain("HttpOnly");
+    expect(accessCookie).toContain("SameSite=Lax");
+    expect(cookiePath(accessCookie)).toBe("/api/v1");
+    expect(csrfCookie).toContain("SameSite=Lax");
+    expect(cookiePath(csrfCookie)).toBe("/");
+    expect(csrfCookie).not.toContain("HttpOnly");
     await expect(AuthSession.countDocuments()).resolves.toBe(1);
   });
 
@@ -538,6 +558,35 @@ describe("Authentication API integration", () => {
       .expect(200);
   });
 
+  it("creates a project with the login cookies a browser sends from /projects/create", async () => {
+    const owner = await seedIntegrationUser();
+    const login = await request(app)
+      .post("/api/v1/auth/login")
+      .send({ email: owner.email, password: INTEGRATION_TEST_PASSWORD });
+    const cookies = login.headers["set-cookie"];
+    const accessCookie = cookies
+      .find((cookie) => cookie.startsWith("devtrack.access="))
+      .split(";")[0];
+    const csrfCookie = cookies.find(
+      (cookie) =>
+        cookie.startsWith("devtrack.csrf=") && cookiePath(cookie) === "/",
+    );
+    expect(csrfCookie).toBeDefined();
+    const csrfToken = csrfCookie.split(";")[0].slice("devtrack.csrf=".length);
+
+    const response = await request(app)
+      .post("/api/v1/projects")
+      .set("Cookie", `${accessCookie}; ${csrfCookie}`)
+      .set("X-CSRF-Token", csrfToken)
+      .send({ name: "Browser Flow", key: "BRWFLOW" });
+
+    expect(response.status).toBe(201);
+    expect(response.body.data).toMatchObject({
+      name: "Browser Flow",
+      key: "BRWFLOW",
+    });
+  });
+
   it("sets and clears Secure cookies when NODE_ENV is production", async () => {
     const user = await seedIntegrationUser();
     const previousConfig = app.locals.config;
@@ -551,11 +600,18 @@ describe("Authentication API integration", () => {
       expect(login.status).toBe(200);
       const loginCookies = login.headers["set-cookie"];
       expect(loginCookies).toHaveLength(2);
-      for (const cookie of loginCookies) {
+      const accessCookie = loginCookies.find((cookie) =>
+        cookie.startsWith("devtrack.access="),
+      );
+      const csrfCookie = loginCookies.find((cookie) =>
+        cookie.startsWith("devtrack.csrf="),
+      );
+      for (const cookie of [accessCookie, csrfCookie]) {
         expect(cookie).toContain("Secure");
         expect(cookie).toContain("SameSite=None");
-        expect(cookie).toContain("Path=/api/v1");
       }
+      expect(cookiePath(accessCookie)).toBe("/api/v1");
+      expect(cookiePath(csrfCookie)).toBe("/");
 
       const logout = await request(app)
         .post("/api/v1/auth/logout")
@@ -564,10 +620,19 @@ describe("Authentication API integration", () => {
       expect(logout.status).toBe(204);
       const logoutCookies = logout.headers["set-cookie"];
       expect(logoutCookies).toHaveLength(2);
-      for (const cookie of logoutCookies) {
+      const clearedAccessCookie = logoutCookies.find((cookie) =>
+        cookie.startsWith("devtrack.access="),
+      );
+      const clearedCsrfCookie = logoutCookies.find((cookie) =>
+        cookie.startsWith("devtrack.csrf="),
+      );
+      for (const cookie of [clearedAccessCookie, clearedCsrfCookie]) {
         expect(cookie).toContain("Secure");
-        expect(cookie).toContain("Path=/api/v1");
+        expect(cookie).toContain("SameSite=None");
+        expect(cookie).toMatch(/Max-Age=0|Expires=Thu, 01 Jan 1970/);
       }
+      expect(cookiePath(clearedAccessCookie)).toBe("/api/v1");
+      expect(cookiePath(clearedCsrfCookie)).toBe("/");
     } finally {
       app.locals.config = previousConfig;
     }
@@ -582,10 +647,41 @@ describe("Authentication API integration", () => {
     expect(login.status).toBe(200);
     const loginCookies = login.headers["set-cookie"];
     expect(loginCookies).toHaveLength(2);
-    for (const cookie of loginCookies) {
+    const accessCookie = loginCookies.find((cookie) =>
+      cookie.startsWith("devtrack.access="),
+    );
+    const csrfCookie = loginCookies.find((cookie) =>
+      cookie.startsWith("devtrack.csrf="),
+    );
+
+    expect(accessCookie).toContain("HttpOnly");
+    expect(accessCookie).toContain("SameSite=Lax");
+    expect(cookiePath(accessCookie)).toBe("/api/v1");
+    expect(csrfCookie).toContain("SameSite=Lax");
+    expect(cookiePath(csrfCookie)).toBe("/");
+    expect(csrfCookie).not.toContain("HttpOnly");
+    for (const cookie of [accessCookie, csrfCookie]) {
       expect(cookie).not.toContain("Secure");
-      expect(cookie).toContain("SameSite=Lax");
-      expect(cookie).toContain("Path=/api/v1");
+    }
+
+    const logout = await request(app)
+      .post("/api/v1/auth/logout")
+      .set(sessionHeaders(login));
+
+    expect(logout.status).toBe(204);
+    const logoutCookies = logout.headers["set-cookie"];
+    expect(logoutCookies).toHaveLength(2);
+    const clearedAccessCookie = logoutCookies.find((cookie) =>
+      cookie.startsWith("devtrack.access="),
+    );
+    const clearedCsrfCookie = logoutCookies.find((cookie) =>
+      cookie.startsWith("devtrack.csrf="),
+    );
+    expect(cookiePath(clearedAccessCookie)).toBe("/api/v1");
+    expect(cookiePath(clearedCsrfCookie)).toBe("/");
+    for (const cookie of [clearedAccessCookie, clearedCsrfCookie]) {
+      expect(cookie).not.toContain("Secure");
+      expect(cookie).toMatch(/Max-Age=0|Expires=Thu, 01 Jan 1970/);
     }
   });
 
