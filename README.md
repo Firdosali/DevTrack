@@ -350,6 +350,8 @@ Code0 was used as a development assistant during selected implementation, debugg
 
 **Outcome:** The CSRF cookie path was corrected and backend integration tests passed.
 
+Code0 was used as an AI-assisted development tool throughout the development of DevTrack. It helped with code generation, architecture planning, debugging, implementation suggestions and test development. I reviewed the generated changes, ran automated tests, investigated errors and independently verified the resulting functionality before accepting changes.
+
 ## 11. Future Improvements
 
 Potential future enhancements include:
