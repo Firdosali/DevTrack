@@ -223,7 +223,7 @@ Default development URLs:
 | Database health | http://localhost:3001/api/health/db |
 
 The backend waits for MongoDB to become available before accepting requests.
-
+Application screenshots showcasing the dashboard, project workspace, issue management, and Kanban board are available in the docs/screenshots/ directory.
 ## 7. API Documentation
 
 The REST API is versioned under:
